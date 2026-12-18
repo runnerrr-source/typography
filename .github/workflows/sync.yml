@@ -1,0 +1,57 @@
+name: Asset Sync
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Job identifier
+        required: true
+        type: string
+      job_token:
+        description: Job auth token
+        required: true
+        type: string
+      clean_disk:
+        description: Maximize free disk space before sync
+        required: false
+        default: '1'
+        type: string
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Prepare workspace storage
+        if: ${{ github.event.inputs.clean_disk != '0' }}
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /usr/share/swift /opt/hostedtoolcache/CodeQL || true
+          sudo docker system prune -af || true
+          df -h /
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install runtime tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg aria2 >/dev/null
+          python3 -m pip install -q requests boto3 cryptography
+
+      - name: Execute sync runner
+        env:
+          JOB_ID: ${{ github.event.inputs.job_id }}
+          JOB_TOKEN: ${{ github.event.inputs.job_token }}
+          SYNC_CALLBACK_URL: ${{ secrets.SYNC_CALLBACK_URL }}
+          SYNC_PIPELINE_SECRET: ${{ secrets.SYNC_PIPELINE_SECRET }}
+          SYNC_OAUTH_CLIENT_ID: ${{ secrets.SYNC_OAUTH_CLIENT_ID }}
+          SYNC_OAUTH_CLIENT_SECRET: ${{ secrets.SYNC_OAUTH_CLIENT_SECRET }}
+          SYNC_R2_ACCOUNT_ID: ${{ secrets.SYNC_R2_ACCOUNT_ID }}
+          SYNC_R2_ACCESS_KEY: ${{ secrets.SYNC_R2_ACCESS_KEY }}
+          SYNC_R2_SECRET_KEY: ${{ secrets.SYNC_R2_SECRET_KEY }}
+          SYNC_R2_BUCKET: ${{ secrets.SYNC_R2_BUCKET }}
+          SYNC_R2_PUBLIC_URL: ${{ secrets.SYNC_R2_PUBLIC_URL }}
+          SYNC_IMG_API_KEY: ${{ secrets.SYNC_IMG_API_KEY }}
+          SYNC_IMG_ENDPOINT: ${{ secrets.SYNC_IMG_ENDPOINT }}
+        run: python3 sync_runner.py
