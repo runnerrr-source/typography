@@ -636,6 +636,15 @@ def drive_api_request(method: str, url: str, get_token_fn, **kwargs):
     raise RuntimeError(f"Storage API request failed after retries: {url}")
 
 
+
+def raise_drive_error(resp, context="Drive API"):
+    body = ""
+    try:
+        body = (resp.text or "").replace("\n", " ").strip()[:300]
+    except Exception:
+        pass
+    raise RuntimeError(f"{context} HTTP {resp.status_code}: {body or resp.reason}")
+
 def ensure_drive_folder(name: str, parent_id: str, get_token_fn) -> str:
     q_parts = [f"name='{name}'", "mimeType='application/vnd.google-apps.folder'", "trashed=false"]
     if parent_id:
@@ -659,7 +668,8 @@ def ensure_drive_folder(name: str, parent_id: str, get_token_fn) -> str:
         get_token_fn,
         json=meta,
     )
-    cr.raise_for_status()
+    if not cr.ok:
+        raise_drive_error(cr, "Drive folder create")
     return cr.json()["id"]
 
 
@@ -673,7 +683,8 @@ def upload_file_resumable(local_path: str, name: str, parent_id: str, get_token_
             get_token_fn,
             json=meta,
         )
-        r.raise_for_status()
+        if not r.ok:
+            raise_drive_error(r, "Drive empty upload")
         fid = r.json()["id"]
     else:
         meta = {"name": name, "parents": [parent_id]}
@@ -688,7 +699,8 @@ def upload_file_resumable(local_path: str, name: str, parent_id: str, get_token_
             },
             data=json.dumps(meta),
         )
-        init.raise_for_status()
+        if not init.ok:
+            raise_drive_error(init, "Drive resumable init")
         upload_url = init.headers["Location"]
         fid = None
         offset = 0
@@ -818,6 +830,7 @@ def main():
             "videoId": job_id,
             "processedBy": "github_processor",
             "processorWorkerId": job.get("processor_worker_id"),
+            "driveAccountId": job.get("drive_account_id"),
             "durationSeconds": built["duration"],
             "resolution": built["resolution"],
             "fileSize": src_size,
@@ -834,6 +847,7 @@ def main():
             "action": "fail",
             "videoId": job_id,
             "processorWorkerId": job.get("processor_worker_id"),
+            "driveAccountId": job.get("drive_account_id"),
             "errorMessage": str(e)[:1500],
         })
         raise
